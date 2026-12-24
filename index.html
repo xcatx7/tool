@@ -40,6 +40,43 @@
     margin: 0 auto;
     padding: 0 24px 64px;
   }
+  #search {
+    width: 100%;
+    padding: 12px 14px;
+    font: inherit;
+    font-size: 16px;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  #search::placeholder { color: var(--muted); }
+  #cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 20px;
+  }
+  #cats button {
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--text);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  #cats button:hover { background: var(--panel); }
+  #cats button[aria-pressed="true"] {
+    color: var(--bg);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  #search:focus-visible, #cats button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   #list {
     border-top: 1px solid var(--line);
   }
@@ -56,7 +93,14 @@
   .row:hover {
     background: var(--panel);
   }
+  .row .cat {
+    flex: 0 0 56px;
+    font-size: 13px;
+    color: var(--accent);
+  }
   .row .name {
+    flex: 1;
+    min-width: 0;
     font-size: 15px;
   }
   .row .date {
@@ -78,6 +122,8 @@
     <p>之前生成的工具都放在這裡，點名稱即可開啟。</p>
   </header>
   <main>
+    <input id="search" type="search" placeholder="搜尋工具名稱" aria-label="搜尋工具名稱" autocomplete="off">
+    <div id="cats"></div>
     <div id="list"></div>
   </main>
 
@@ -93,16 +139,70 @@
           list.innerHTML = '<div class="empty">還沒有工具，先執行 generate-manifest.js。</div>';
           return;
         }
-        tools
-          .slice()
-          .sort((a, b) => (a.date < b.date ? 1 : -1))
-          .forEach((tool) => {
+
+        // 名稱第一個「-」前面就是分類，例如 svg-雜訊 → 分類 svg、名稱 雜訊
+        const items = tools
+          .map((tool) => {
+            const m = tool.name.match(/^([^-]+)-(.+)$/);
+            return {
+              ...tool,
+              cat: m ? m[1].trim().toLowerCase() : "其他",
+              label: m ? m[2].trim() : tool.name,
+            };
+          })
+          .sort((a, b) => b.date.localeCompare(a.date));
+
+        const search = document.getElementById("search");
+        const cats = document.getElementById("cats");
+        const count = {};
+        items.forEach((t) => (count[t.cat] = (count[t.cat] || 0) + 1));
+        const names = Object.keys(count).sort((a, b) =>
+          a === "其他" ? 1 : b === "其他" ? -1 : a.localeCompare(b)
+        );
+        let current = "全部";
+
+        ["全部", ...names].forEach((name) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.dataset.cat = name;
+          b.textContent = `${name} ${name === "全部" ? items.length : count[name]}`;
+          b.addEventListener("click", () => {
+            current = name;
+            render();
+          });
+          cats.appendChild(b);
+        });
+        search.addEventListener("input", render);
+
+        function render() {
+          const key = search.value.trim().toLowerCase();
+          cats.querySelectorAll("button").forEach((b) =>
+            b.setAttribute("aria-pressed", b.dataset.cat === current)
+          );
+          const rows = items.filter(
+            (t) =>
+              (current === "全部" || t.cat === current) &&
+              t.name.toLowerCase().includes(key)
+          );
+          list.innerHTML = "";
+          if (!rows.length) {
+            list.innerHTML = '<div class="empty">找不到符合的工具。</div>';
+            return;
+          }
+          rows.forEach((t) => {
             const a = document.createElement("a");
             a.className = "row";
-            a.href = tool.path;
-            a.innerHTML = `<span class="name">${tool.name}</span><span class="date">${tool.date}</span>`;
+            a.href = t.path;
+            [["cat", t.cat], ["name", t.label], ["date", t.date]].forEach(([cls, text]) => {
+              const span = document.createElement("span");
+              span.className = cls;
+              span.textContent = text;
+              a.appendChild(span);
+            });
             list.appendChild(a);
           });
+        }
+        render();
       })
       .catch((err) => {
         document.getElementById("list").innerHTML =
