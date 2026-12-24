@@ -6,6 +6,7 @@
 tools-hub/
 ├── index.html          ← 列表頁（顯示名稱＋上傳日期，點進去開工具）
 ├── manifest.json        ← 列表資料，由 generate-manifest.js 自動產生，不要手動亂改
+├── output.js            ← npm run output 執行的內容
 ├── generate-manifest.js ← 掃描 tools/ 底下的工具，重新產生 manifest.json
 └── tools/
     └── example-tool/
@@ -22,13 +23,12 @@ tools-hub/
    { "name": "去背工具" }
    ```
    沒有放的話，列表上就會直接顯示資料夾名稱。
-4. `git add` + `git commit` 進去（日期是抓 git 第一次 commit 的時間，所以記得先 commit 再產生 manifest）
-5. 執行：
+4. 執行：
    ```
-   node generate-manifest.js
+   npm run output
    ```
-   這會重新掃描 tools/ 底下所有資料夾，寫出新的 manifest.json
-6. 把 manifest.json 也 commit + push 上去
+   會重新產生 manifest.json，接著 `git add .`、`git commit`（訊息預設「更新」）。
+   要自訂訊息：`npm run output -- "新增地圖工具"`
 
 ## 開啟列表頁
 

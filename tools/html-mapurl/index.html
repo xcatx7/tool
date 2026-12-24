@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<title>商家地圖連結產生器</title>
+<meta name="claude:search" content="Google 地圖商家連結產生器。貼上 Google 地圖商家的完整網址，產生先開商家、商家消失後改開座標的連結與內嵌地圖碼，另有純商家與純座標連結可複製。Google Maps link generator with Place ID and coordinate fallback, white page with yellow and red.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#1b1d20,#f3f1ea);--dim:light-dark(#565b62,#b3b6ba);--line:light-dark(#d5d7da,#3b3f45);--top:light-dark(#ffd23f,#4a3a00);--red:light-dark(#c5221f,#ff8a80);--field:light-dark(#fff,#1f2226)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}.in{max-width:920px;margin:auto}
+h1{font-size:clamp(32px,5vw,44px);line-height:1.15;font-weight:900;margin:0 0 8px}h2{font-size:22px;line-height:1.3;margin:0 0 4px}p{margin:0 0 12px;max-width:44em}
+textarea,input{width:100%;font:16px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--field);border:2px solid var(--ink);border-radius:8px;padding:10px 12px}
+label{display:block;font-weight:700;margin:16px 0 6px}
+button,.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:8px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:700 16px "Noto Sans TC",sans-serif;text-decoration:none;cursor:pointer}
+.main{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+code{display:block;overflow-wrap:anywhere;font:15px/1.6 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:12px}
+.dim{color:var(--dim)}.err{color:var(--red);font-weight:700}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>.top{background:var(--top)}#msg{margin:14px 0 0}</style>
+<header class="band top"><div class="in">
+<h1>商家地圖連結產生器</h1>
+<p>先開商家頁；商家從地圖上消失後，自動改開座標。</p>
+<label for="src">Google 地圖商家的完整網址，或現有的內嵌碼</label>
+<textarea id="src" rows="4" spellcheck="false" placeholder="在這裡貼上網址，例：https://www.google.com/maps/place/…"></textarea>
+<p style="margin:6px 0 0">在電腦瀏覽器打開商家頁，複製網址列整段貼上。短網址（maps.app.goo.gl）請先打開，再複製轉址後的網址。</p>
+<label for="alt">備援座標（選填）</label>
+<input id="alt" placeholder="留空就用商家的座標，例：25.051772, 121.4463727" autocomplete="off">
+<p style="margin:6px 0 0">接待中心拆除後想改指基地，就填基地座標。在 Google 地圖上按右鍵即可複製。</p>
+<p id="msg" role="status"></p>
+</div></header>
+<style>.item{padding:22px 0;border-top:1px solid var(--line)}.item:first-child{border:0;padding-top:0}.item:first-child h2{font-size:28px;font-weight:900}.item:first-child code{border:3px solid var(--red)}</style>
+<main class="band"><div class="in" id="out"></div></main>
+<style>dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;margin:0}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere}</style>
+<section id="res" hidden class="band" style="padding-top:0"><div class="in"><h2>解析結果</h2><dl id="info"></dl></div></section>
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+// 0x<A>:0x<B> → Place ID（protobuf + base64url）
+function placeId(a,b){
+  const o=[10,18,9];
+  for(const [i,v] of [a,b].entries()){if(i)o.push(17);let n=BigInt(v);for(let k=0;k<8;k++){o.push(Number(n&255n));n>>=8n}}
+  return btoa(String.fromCharCode(...o)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function coord(s){
+  const m=s.trim().match(/^[(（]?\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*[)）]?$/);
+  return m&&Math.abs(m[1])<=90&&Math.abs(m[2])<=180?m[1]+','+m[2]:null;
+}
+function parse(raw){
+  let s=raw.trim();
+  if(!s)return{err:'請貼上商家網址。'};
+  if(/maps\.app\.goo\.gl|goo\.gl\/maps|share\.google/i.test(s))return{err:'這是短網址，網頁無法直接展開。請先用電腦瀏覽器打開它，再複製網址列的完整網址。'};
+  const fr=s.match(/src=["']([^"']+)/i);if(fr)s=fr[1].replace(/&amp;/g,'&');
+  try{s=decodeURIComponent(s)}catch{}
+  const ids=[...s.matchAll(/!1s(0x[0-9a-f]{1,16}):(0x[0-9a-f]{1,16})/gi)],f=ids[ids.length-1];
+  if(!f)return{err:'網址裡沒有商家代碼。請在 Google 地圖點開商家，再複製網址列的完整網址。'};
+  const tail=s.slice(f.index),c=tail.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/),at=s.match(/@(-?[\d.]+),(-?[\d.]+)/);
+  if(/\/maps\/embed/.test(s)){
+    const e=s.match(/!2d(-?[\d.]+)!3d(-?[\d.]+)/),t=tail.match(/!2s([^!]+)/);
+    return{a:f[1],b:f[2],pos:e?e[2]+','+e[1]:null,rough:true,name:t?t[1]:''};
+  }
+  const n=s.match(/\/place\/([^/]+)/);
+  return{a:f[1],b:f[2],pos:c?c[1]+','+c[2]:at?at[1]+','+at[2]:null,rough:!c,name:n?n[1].replace(/\+/g,' '):''};
+}
+const S='https://www.google.com/maps/search/?api=1&query=';
+// 內嵌地圖：!1s 是商家代碼，!2s 原本是店名，改放座標就會變成備援
+function embed(id,pos){
+  const [la,ln]=pos.split(',');
+  return `<iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d1800!2d${ln}!3d${la}!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s${encodeURIComponent(id)}!2s${encodeURIComponent(pos)}!5e0!3m2!1szh-TW!2stw!4v${Date.now()}!5m2!1szh-TW!2stw" width="100%" height="450" style="border:0" allowfullscreen loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google 地圖"></iframe>`;
+}
+function build(p,pos){
+  const q=encodeURIComponent(pos),cid=BigInt(p.b);
+  return{pid:placeId(p.a,p.b),cid:cid.toString(),
+    both:S+q+'&query_place_id='+placeId(p.a,p.b),
+    gone:S+q+'&query_place_id='+placeId(p.a,'0x'+(cid^0x5a5a5a5a5an).toString(16)),
+    biz:'https://www.google.com/maps?cid='+cid,pin:S+q,
+    emb:embed(p.a+':'+p.b,pos)};
+}
+let links=[];
+function draw(){
+  const raw=$('src').value,alt=$('alt').value,p=parse(raw),m=$('msg');
+  if(!raw.trim()){m.textContent='';$('out').innerHTML='<p class="dim">貼上網址後，連結和內嵌碼會出現在這裡。</p>';$('info').innerHTML='';$('res').hidden=true;return}
+  let pos=p.pos,err=p.err;
+  if(!err&&alt.trim()&&!(pos=coord(alt)))err='備援座標格式不對，請用「緯度, 經度」，例如 25.051772, 121.4463727。';
+  if(!err&&!pos)err='網址裡沒有座標，請自行填寫備援座標。';
+  m.className=err?'err':'';if(err)m.style.color='inherit';
+  m.textContent=err||(p.rough&&!alt.trim()?'注意：只找到地圖畫面的中心座標，可能有偏差，建議自行填寫備援座標。':'');
+  if(err){$('out').innerHTML='<p class="dim">修正上方欄位後，連結會出現在這裡。</p>';$('info').innerHTML='';$('res').hidden=true;return}
+  $('res').hidden=false;
+  const r=build(p,pos);
+  links=[
+    ['商家＋座標備援','網站按鈕建議用這個。',r.both,r.gone],
+    ['內嵌地圖＋座標備援','整段貼進網頁；Vue 只需要換 src。',r.emb,'',1],
+    ['只開商家','短版商家網址，沒有備援。',r.biz],
+    ['只開座標','只有圖釘，不顯示商家資料。',r.pin]];
+  $('out').innerHTML=links.map((l,i)=>`<div class="item"><h2>${l[0]}</h2><p class="dim">${l[1]}</p><code>${esc(l[2])}</code><div class="row"><button class="main" id="u${i}" data-i="${i}">${l[4]?'複製內嵌碼':'複製網址'}</button><button id="h${i}" data-i="${i}" data-h="1">${l[4]?'只複製 src':'複製 HTML'}</button>${l[4]?'':`<a class="btn" href="${esc(l[2])}" target="_blank" rel="noopener">打開測試</a>`}${l[3]?`<a class="btn" href="${esc(l[3])}" target="_blank" rel="noopener">模擬商家消失</a>`:''}</div></div>`).join('');
+  $('info').innerHTML=[['商家',p.name||'（網址未含名稱）'],['Place ID',r.pid],['CID',r.cid],['座標',pos.replace(',',', ')]].map(x=>`<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('');
+}
+$('out').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const l=links[b.dataset.i],u=l[2],t=b.dataset.h&&l[4]?u.match(/src="([^"]+)/)[1]:b.dataset.h?`<a href="${u.replace(/&/g,'&amp;')}" target="_blank" rel="noopener">Google 地圖</a>`:u,o=b.dataset.o||(b.dataset.o=b.textContent);
+  try{await navigator.clipboard.writeText(t);b.textContent='已複製'}
+  catch{const c=b.closest('.item').querySelector('code');c.textContent=t;getSelection().selectAllChildren(c);b.textContent='已選取，按 Ctrl+C'}
+  setTimeout(()=>b.textContent=o,1800);
+});
+for(const i of['src','alt'])$(i).addEventListener('input',draw);
+draw();
+}
+</script></body></html>

@@ -126,3 +126,108 @@ function out_(ok, msg, extra) {
     .createTextOutput(JSON.stringify(Object.assign({ ok: ok, msg: msg }, extra || {})))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
+/* ============================================================
+ * 「📋 複製」按鈕：開視窗 → 輸入第幾行 → 複製
+ * ------------------------------------------------------------
+ * 按鈕做法：插入 → 繪圖 → 畫個「📋 複製」→ 儲存並關閉 → 拖到想放的位置
+ *   → 點圖形右上「⋮」→ 指派指令碼 → 輸入 copyTool
+ * 視窗打開預設是最新一筆；輸入「回傳紀錄」的行號按 Enter 就換那一行。
+ * （直接複製含換行的儲存格，貼上時前後會多出雙引號，用按鈕複製就不會）
+ * 這段不影響網頁送出，不需要重新部署。
+ * ============================================================ */
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('📋 回傳工具')
+    .addItem('複製回傳資料', 'copyTool')
+    .addToUi();
+}
+
+// 按鈕 / 選單呼叫這個（舊名字也保留，之前指派過的按鈕照樣能用）
+function copyTool() { showCopyDialog_(latestRow_()); }
+function copyLatest() { copyTool(); }
+function copyInputRow() { copyTool(); }
+function showCopyLatest() { copyTool(); }
+function showCopyA2() { copyTool(); }
+
+// 給視窗呼叫：回傳指定行的整理文字
+function getRowText(row) {
+  row = Number(row);
+  const text = formatRowText_(row);
+  return { row: row, text: text, latest: latestRow_() };
+}
+
+// 組出複製用格式
+function formatRowText_(row) {
+  const sh = getSheet_();
+  if (!(row >= 2) || row > sh.getLastRow()) return null;
+  const v = sh.getRange(row, 1, 1, 11).getDisplayValues()[0];
+  if (!v[0]) return null;
+  return [
+    'src:' + v[2], 'title:' + v[3], 'description:' + v[4], 'keyword:' + v[5],
+    '------', '',
+    '地址：' + v[6], '電話：' + v[7], 'FB：' + v[8], 'GMAP：' + v[9], 'Email：' + v[10]
+  ].join('\n');
+}
+
+function latestRow_() {
+  const sh = getSheet_();
+  const vals = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getValues();
+  for (let i = vals.length - 1; i >= 1; i--) if (vals[i][0] !== '') return i + 1;
+  return 0;
+}
+
+function showCopyDialog_(row) {
+  const init = JSON.stringify(getRowText(row)).replace(/</g, '\\u003c');
+  const html = HtmlService.createHtmlOutput(`
+<style>
+  body{font-family:sans-serif;margin:0;color:#333}
+  .bar{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:14px}
+  .bar input{width:80px;padding:6px 8px;font-size:16px;font-weight:bold;border:2px solid #1a73e8;border-radius:4px;text-align:center}
+  .bar button{padding:7px 12px;border:0;border-radius:4px;background:#e8eaed;cursor:pointer;font-size:13px}
+  .hint{color:#888;font-size:12px;margin-left:auto}
+  textarea{width:100%;height:220px;font-family:Consolas,monospace;font-size:13px;box-sizing:border-box}
+  #b{margin-top:8px;width:100%;padding:12px;background:#1a73e8;color:#fff;border:0;border-radius:4px;font-size:16px;font-weight:bold;cursor:pointer}
+  #b:disabled{opacity:.5;cursor:default}
+</style>
+<div class="bar">
+  第 <input id="n" type="number" min="2"> 行
+  <button id="go">載入</button>
+  <button id="latest">最新一筆</button>
+  <span class="hint" id="h"></span>
+</div>
+<textarea id="t" readonly></textarea>
+<button id="b">📋 複製並關閉</button>
+<script>
+  const $ = id => document.getElementById(id);
+  let latest = 0;
+  function show(r){
+    latest = r.latest;
+    $('n').value = r.row || '';
+    $('h').textContent = '最新是第 ' + r.latest + ' 行';
+    $('t').value = r.text || '（第 ' + r.row + ' 行沒有資料）';
+    $('b').disabled = !r.text;
+    $('b').textContent = '📋 複製並關閉';
+    $('b').style.background = '#1a73e8';
+  }
+  function load(row){
+    $('t').value = '讀取中…'; $('b').disabled = true;
+    google.script.run.withSuccessHandler(show)
+      .withFailureHandler(e => { $('t').value = '讀取失敗：' + e.message; })
+      .getRowText(row);
+  }
+  $('go').onclick = () => load($('n').value);
+  $('latest').onclick = () => load(latest);
+  $('n').addEventListener('keydown', e => { if (e.key === 'Enter') load($('n').value); });
+  $('b').onclick = () => {
+    const t = $('t'); t.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    if (ok) { $('b').textContent = '✅ 已複製'; $('b').style.background = '#1e8e3e'; setTimeout(() => google.script.host.close(), 600); }
+    else { $('b').textContent = '請按 Ctrl+C 複製'; }
+  };
+  show(${init});
+  $('n').focus(); $('n').select();
+</script>`).setWidth(600).setHeight(360);
+  SpreadsheetApp.getUi().showModalDialog(html, '複製回傳資料');
+}

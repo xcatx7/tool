@@ -1,0 +1,7 @@
+{
+  "name": "tool",
+  "private": true,
+  "scripts": {
+    "output": "node output.js"
+  }
+}
